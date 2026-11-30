@@ -1,0 +1,85 @@
+# TrailVerse en Docker (desarrollo): MongoDB como replica set + backend + agente IA + frontend.
+#
+#   docker compose up -d            → arranca todo (la primera vez instala dependencias: tarda unos minutos)
+#   docker compose logs -f backend  → ver logs de un servicio
+#   docker compose down             → para todo (los datos de Mongo se conservan en el volumen)
+#
+# El código se monta desde tus carpetas: al guardar un archivo, el servicio se recarga solo.
+name: trailverse
+
+x-mongo-uri: &mongo-uri mongodb://mongo:27017/rutas_senderismo?replicaSet=rs0
+
+services:
+  mongo:
+    image: mongo:8
+    # Replica set de un solo nodo: es lo que permite usar transacciones.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      # 27018 en tu PC para no chocar con el servicio MongoDB de Windows (27017).
+      # Desde Compass: mongodb://localhost:27018/?directConnection=true
+      - "27018:27017"
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+    # Inicia el replica set la primera vez (rs.initiate) y después comprueba que responde.
+    # Los demás servicios esperan a que esté "healthy".
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      start_period: 20s
+      retries: 30
+    restart: unless-stopped
+
+  backend:
+    build: ./trailverse-backend
+    env_file: ./trailverse-backend/.env
+    environment:
+      MONGODB_URI: *mongo-uri
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./trailverse-backend:/app
+      # node_modules se queda en el contenedor (compilado para Linux), no el de Windows.
+      - /app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  agent:
+    build: ./trailverse-agent
+    env_file: ./trailverse-agent/.env
+    environment:
+      MONGODB_URI: *mongo-uri
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./trailverse-agent:/app
+      - /app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./trailverse-frontend
+    ports:
+      - "4200:4200"
+    volumes:
+      - ./trailverse-frontend:/app
+      - /app/node_modules
+      - /app/.angular
+    depends_on:
+      - backend
+      - agent
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  mongo-config:

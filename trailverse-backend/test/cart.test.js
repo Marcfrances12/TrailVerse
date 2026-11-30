@@ -4,6 +4,7 @@ const cartRepo = require("../src/repos/cart.repo");
 const shopRepo = require("../src/repos/shop.repo");
 const cartService = require("../src/services/cart.service");
 const AppError = require("../src/utils/AppError");
+const transaccion = require("../src/utils/transaccion");
 
 const USER_ID = "65a000000000000000000001";
 const CART = { _id: "66c000000000000000000001", userId: USER_ID };
@@ -37,32 +38,61 @@ const salida = (id, extra = {}) => ({
   ...extra
 });
 
+// Simula la latencia de la BD para que dos peticiones "simultáneas" se intercalen de verdad.
+const tick = () => new Promise((resolver) => setImmediate(resolver));
+
 /**
  * Carrito en memoria que sustituye al repo durante cada prueba.
  * `salidas` es el "catálogo" de departures disponibles.
+ * Las escrituras condicionadas (bloquearCarrito, incrementarSiHayStock) se comportan como en MongoDB:
+ * comprueban y escriben en un solo paso.
  */
-function carritoFalso({ salidas = {}, items = [], conCarrito = true } = {}) {
-  const estado = { carrito: conCarrito ? { ...CART } : null, items: items.map((item) => ({ ...item })) };
+function carritoFalso({ salidas = {}, items = [], conCarrito = true, version = 0 } = {}) {
+  const estado = {
+    carrito: conCarrito ? { ...CART, version } : null,
+    items: items.map((item) => ({ ...item }))
+  };
   let siguiente = 1;
+  const linea = (departureId) => estado.items.find((item) => item.departureId === departureId);
 
   return {
     estado,
     repo: {
-      carritoDeUsuario: async () => estado.carrito,
+      carritoDeUsuario: async () => (estado.carrito ? { ...estado.carrito } : null),
       obtenerOCrearCarrito: async () => {
-        estado.carrito ??= { ...CART };
-        return estado.carrito;
+        estado.carrito ??= { ...CART, version: 0 };
+        return { ...estado.carrito };
+      },
+      bloquearCarrito: async (cartId, versionEsperada) => {
+        if (versionEsperada !== null && versionEsperada !== undefined && versionEsperada !== estado.carrito.version) return null;
+        estado.carrito.version += 1;
+        return { ...estado.carrito };
       },
       salidaParaCarrito: async (id) => salidas[id] ?? null,
-      buscarItem: async (cartId, departureId) =>
-        estado.items.find((item) => item.departureId === departureId) ?? null,
-      incrementarItem: async (cartId, departureId, cantidad) => {
-        const item = estado.items.find((linea) => linea.departureId === departureId);
-        if (item) item.quantity += cantidad;
-        else estado.items.push({ _id: `item${siguiente++}`, departureId, quantity: cantidad });
+      buscarItem: async (cartId, departureId) => {
+        const item = linea(departureId);
+        const copia = item ? { ...item } : null;
+        await tick();
+        return copia;
+      },
+      crearItem: async (cartId, departureId, quantity) => {
+        if (linea(departureId)) {
+          const error = new Error("E11000 duplicate key error");
+          error.code = 11000;
+          throw error;
+        }
+        const item = { _id: `item${siguiente++}`, departureId, quantity };
+        estado.items.push(item);
+        return { ...item };
+      },
+      incrementarSiHayStock: async (cartId, departureId, cantidad, stock) => {
+        const item = linea(departureId);
+        if (!item || item.quantity > stock - cantidad) return null;
+        item.quantity += cantidad;
+        return { ...item };
       },
       fijarCantidad: async (cartId, departureId, quantity) => {
-        estado.items.find((item) => item.departureId === departureId).quantity = quantity;
+        linea(departureId).quantity = quantity;
       },
       eliminarItem: async (cartId, departureId) => {
         const indice = estado.items.findIndex((item) => item.departureId === departureId);
@@ -81,13 +111,17 @@ async function conCarrito(opciones, ejecutar) {
   const falso = carritoFalso(opciones);
   const originalesCart = { ...cartRepo };
   const originalesShop = { ...shopRepo };
+  const transaccionOriginal = transaccion.conTransaccion;
   Object.assign(cartRepo, falso.repo);
   Object.assign(shopRepo, { imagenesDeEntidades: async () => [] });
+  // Sin BD real se ejecuta como en un MongoDB standalone (session = null).
+  transaccion.conTransaccion = async (trabajo) => trabajo(null);
   try {
     return await ejecutar(falso.estado);
   } finally {
     Object.assign(cartRepo, originalesCart);
     Object.assign(shopRepo, originalesShop);
+    transaccion.conTransaccion = transaccionOriginal;
   }
 }
 
@@ -213,10 +247,21 @@ test("actualizar fija la cantidad y respeta el stock", async () => {
   });
 });
 
-test("actualizar o quitar una salida que no está en el carrito devuelve 404", async () => {
+test("actualizar una salida que no está en el carrito devuelve 404", async () => {
   await conCarrito({ salidas: { [DEP_A]: salida(DEP_A) } }, async () => {
     await assert.rejects(cartService.actualizarItem(USER_ID, DEP_A, { quantity: 2 }), esError(404, cartService.MENSAJES.noEnCarrito));
-    await assert.rejects(cartService.quitarItem(USER_ID, DEP_A), esError(404, cartService.MENSAJES.noEnCarrito));
+  });
+});
+
+test("quitar es idempotente: quitar dos veces la misma salida devuelve el carrito sin error", async () => {
+  await conCarrito({
+    salidas: { [DEP_A]: salida(DEP_A) },
+    items: [{ _id: "i1", departureId: DEP_A, quantity: 2 }]
+  }, async () => {
+    const primera = await cartService.quitarItem(USER_ID, DEP_A);
+    const segunda = await cartService.quitarItem(USER_ID, DEP_A);
+    assert.equal(primera.items.length, 0);
+    assert.equal(segunda.items.length, 0);
   });
 });
 
@@ -259,7 +304,7 @@ test("las líneas que dejan de estar disponibles se marcan y no suman en los tot
 test("un usuario sin carrito recibe un carrito vacío", async () => {
   await conCarrito({ conCarrito: false }, async () => {
     const carrito = await cartService.getCarrito(USER_ID);
-    assert.deepEqual(carrito, { items: [], total: 0, total_items: 0, currency: "EUR" });
+    assert.deepEqual(carrito, { items: [], total: 0, total_items: 0, currency: "EUR", version: 0 });
   });
 });
 
@@ -281,4 +326,94 @@ test("los importes se redondean a céntimos", () => {
   ]);
   assert.equal(carrito.items[0].subtotal, 59.97);
   assert.equal(carrito.total, 60.07);
+});
+
+// --- Concurrencia ---
+
+test("dos peticiones simultáneas no pueden superar el stock (escritura atómica condicionada)", async () => {
+  await conCarrito({
+    salidas: { [DEP_A]: salida(DEP_A, { stock: 3 }) },
+    items: [{ _id: "i1", departureId: DEP_A, quantity: 2 }]
+  }, async (estado) => {
+    // Las dos leen "2 en el carrito" y pasan la primera comprobación; solo una puede escribir.
+    const resultados = await Promise.allSettled([
+      cartService.anadirItem(USER_ID, { departureId: DEP_A, quantity: 1 }),
+      cartService.anadirItem(USER_ID, { departureId: DEP_A, quantity: 1 })
+    ]);
+
+    assert.equal(resultados.filter((r) => r.status === "fulfilled").length, 1);
+    const fallida = resultados.find((r) => r.status === "rejected");
+    assert.ok(fallida.reason instanceof AppError);
+    assert.equal(fallida.reason.statusCode, 409);
+    assert.equal(estado.items[0].quantity, 3);
+  });
+});
+
+test("dos primeras inserciones simultáneas de la misma salida acaban en una sola línea", async () => {
+  await conCarrito({ salidas: { [DEP_A]: salida(DEP_A, { stock: 5 }) } }, async (estado) => {
+    await Promise.all([
+      cartService.anadirItem(USER_ID, { departureId: DEP_A, quantity: 1 }),
+      cartService.anadirItem(USER_ID, { departureId: DEP_A, quantity: 2 })
+    ]);
+    assert.equal(estado.items.length, 1);
+    assert.equal(estado.items[0].quantity, 3);
+  });
+});
+
+test("cada cambio sube la versión del carrito y la respuesta la incluye", async () => {
+  await conCarrito({ salidas: { [DEP_A]: salida(DEP_A) }, version: 4 }, async () => {
+    const carrito = await cartService.anadirItem(USER_ID, { departureId: DEP_A });
+    assert.equal(carrito.version, 5);
+    const actualizado = await cartService.actualizarItem(USER_ID, DEP_A, { quantity: 2 }, { versionEsperada: 5 });
+    assert.equal(actualizado.version, 6);
+  });
+});
+
+test("con una versión antigua (If-Match) se responde 409 y no se toca nada", async () => {
+  await conCarrito({
+    salidas: { [DEP_A]: salida(DEP_A) },
+    items: [{ _id: "i1", departureId: DEP_A, quantity: 1 }],
+    version: 7
+  }, async (estado) => {
+    const esConflicto = (error) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.statusCode, 409);
+      assert.equal(error.codigo, "CART_VERSION_CONFLICT");
+      return true;
+    };
+    await assert.rejects(cartService.actualizarItem(USER_ID, DEP_A, { quantity: 3 }, { versionEsperada: 6 }), esConflicto);
+    await assert.rejects(cartService.quitarItem(USER_ID, DEP_A, { versionEsperada: 6 }), esConflicto);
+    await assert.rejects(cartService.vaciar(USER_ID, { versionEsperada: 6 }), esConflicto);
+    assert.equal(estado.items[0].quantity, 1);
+    assert.equal(estado.carrito.version, 7);
+  });
+});
+
+test("las operaciones del carrito se ejecutan dentro de conTransaccion y reciben su session", async () => {
+  const sesionFalsa = { id: "session" };
+  const sesionesVistas = new Set();
+  await conCarrito({ salidas: { [DEP_A]: salida(DEP_A) } }, async () => {
+    const buscarOriginal = cartRepo.buscarItem;
+    cartRepo.buscarItem = async (cartId, departureId, session) => {
+      sesionesVistas.add(session);
+      return buscarOriginal(cartId, departureId, session);
+    };
+    let llamadas = 0;
+    transaccion.conTransaccion = async (trabajo) => { llamadas++; return trabajo(sesionFalsa); };
+
+    await cartService.anadirItem(USER_ID, { departureId: DEP_A });
+    assert.equal(llamadas, 1);
+    assert.deepEqual([...sesionesVistas], [sesionFalsa]);
+  });
+});
+
+test("sin replica set, conTransaccion ejecuta el trabajo sin session", async () => {
+  const real = require("../src/utils/transaccion");
+  real._forzarSoporte(false);
+  try {
+    const resultado = await real.conTransaccion(async (session) => ({ session }));
+    assert.deepEqual(resultado, { session: null });
+  } finally {
+    real._forzarSoporte(null);
+  }
 });

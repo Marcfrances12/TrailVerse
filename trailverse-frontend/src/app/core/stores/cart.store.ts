@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import Swal from 'sweetalert2';
-import { CartApiService } from '../services/cart-api.service';
+import { CartApiService, OpcionesCambio, nuevaClaveIdempotencia } from '../services/cart-api.service';
 import { CARRITO_VACIO, Cart } from '../models/cart.model';
 import { RecursoRespuesta } from '../models/api-response';
 
@@ -21,8 +21,14 @@ export class CartStore {
   /** departureId de la línea que se está modificando, para desactivar sus botones. */
   private readonly _ocupado = signal<string | null>(null);
   private readonly _abierto = signal(false);
-  /** Evita que una respuesta de un usuario anterior pise el carrito tras cambiar de sesión. */
-  private version = 0;
+  /**
+   * Sube SOLO al cambiar de sesión (limpiar): una respuesta de un usuario anterior no pisa el carrito.
+   * Va separado de las recargas: si una recarga lo cambiase, una operación que falla y recarga
+   * nunca liberaría `_ocupado` y el carrito quedaría bloqueado.
+   */
+  private sesion = 0;
+  /** Sube en cada recarga: solo la última recarga en vuelo actualiza el carrito. */
+  private ultimaCarga = 0;
 
   readonly carrito = this._carrito.asReadonly();
   readonly cargando = this._cargando.asReadonly();
@@ -50,41 +56,56 @@ export class CartStore {
   }
 
   async cargar(): Promise<void> {
-    const version = ++this.version;
+    const sesion = this.sesion;
+    const carga = ++this.ultimaCarga;
+    const vigente = () => sesion === this.sesion && carga === this.ultimaCarga;
+
     this._cargando.set(true);
     try {
       const respuesta = await firstValueFrom(this.api.obtener());
-      if (version === this.version) this._carrito.set(respuesta.data);
+      if (vigente()) this._carrito.set(respuesta.data);
     } catch {
       // El interceptor ya avisa del error; el carrito se queda como estaba.
     } finally {
-      if (version === this.version) this._cargando.set(false);
+      if (vigente()) this._cargando.set(false);
     }
   }
 
   /** Solo limpia la memoria: los datos siguen en el servidor para el próximo inicio de sesión. */
   limpiar(): void {
-    this.version++;
+    this.sesion++;
+    this.ultimaCarga++;
     this._carrito.set(CARRITO_VACIO);
     this._cargando.set(false);
     this._ocupado.set(null);
     this._abierto.set(false);
   }
 
-  /** Añade plazas. Si la salida ya estaba en el carrito, el servidor suma la cantidad. */
+  /**
+   * Añade plazas. Si la salida ya estaba en el carrito, el servidor suma la cantidad.
+   * No se envía la versión: sumar plazas no pisa cambios de otra pestaña (el servidor
+   * comprueba el stock de forma atómica). La Idempotency-Key evita sumar dos veces si se reintenta.
+   */
   async anadir(departureId: string, quantity = 1): Promise<boolean> {
-    const ok = await this.ejecutar(departureId, this.api.anadir(departureId, quantity));
+    const clave = nuevaClaveIdempotencia();
+    const ok = await this.ejecutar(departureId, this.api.anadir(departureId, quantity, { idempotencyKey: clave }));
     if (ok) this.avisar(quantity === 1 ? 'Plaza añadida al carrito' : `${quantity} plazas añadidas al carrito`);
     return ok;
   }
 
+  /** Fija la cantidad. Con If-Match: si otra pestaña cambió el carrito, el servidor responde 409. */
   async cambiarCantidad(departureId: string, quantity: number): Promise<boolean> {
     if (quantity < 1) return this.quitar(departureId);
-    return this.ejecutar(departureId, this.api.actualizar(departureId, quantity));
+    return this.ejecutar(departureId, this.api.actualizar(departureId, quantity, this.opcionesConVersion()));
   }
 
   async quitar(departureId: string): Promise<boolean> {
-    return this.ejecutar(departureId, this.api.quitar(departureId));
+    return this.ejecutar(departureId, this.api.quitar(departureId, this.opcionesConVersion()));
+  }
+
+  /** Clave nueva para esta acción + la versión del carrito que se está viendo. */
+  private opcionesConVersion(): OpcionesCambio {
+    return { idempotencyKey: nuevaClaveIdempotencia(), version: this._carrito().version };
   }
 
   async vaciar(): Promise<boolean> {
@@ -98,23 +119,27 @@ export class CartStore {
       cancelButtonText: 'Cancelar'
     });
     if (!resultado.isConfirmed) return false;
-    return this.ejecutar('*', this.api.vaciar());
+    return this.ejecutar('*', this.api.vaciar(this.opcionesConVersion()));
   }
 
   private async ejecutar(clave: string, peticion: Observable<RecursoRespuesta<Cart>>): Promise<boolean> {
     if (this._ocupado()) return false;
-    const version = this.version;
+    const sesion = this.sesion;
     this._ocupado.set(clave);
     try {
       const respuesta = await firstValueFrom(peticion);
-      if (version === this.version) this._carrito.set(respuesta.data);
+      if (sesion === this.sesion) {
+        this.ultimaCarga++; // una recarga más antigua que siga en vuelo ya no pisa este resultado
+        this._carrito.set(respuesta.data);
+      }
       return true;
     } catch {
-      // El interceptor muestra el motivo (sin plazas, salida cancelada...). Se recupera el estado real.
-      if (version === this.version) await this.cargar();
+      // El interceptor muestra el motivo (sin plazas, salida cancelada, el carrito cambió en otra
+      // pestaña → CART_VERSION_CONFLICT...). Se recupera el estado real y su versión actual.
+      if (sesion === this.sesion) await this.cargar();
       return false;
     } finally {
-      if (version === this.version) this._ocupado.set(null);
+      if (sesion === this.sesion) this._ocupado.set(null);
     }
   }
 

@@ -30,6 +30,8 @@ export interface Cart {
   total: number;
   total_items: number;
   currency: 'EUR';
+  /** Sube en cada cambio. Se envía en If-Match para no pisar cambios de otra pestaña. */
+  version: number;
 }
 
-export const CARRITO_VACIO: Cart = { items: [], total: 0, total_items: 0, currency: 'EUR' };
+export const CARRITO_VACIO: Cart = { items: [], total: 0, total_items: 0, currency: 'EUR', version: 0 };

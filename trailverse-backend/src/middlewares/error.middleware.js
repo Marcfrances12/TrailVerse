@@ -58,6 +58,8 @@ const errorHandler = (error, req, res, next) => {
   res.status(statusCode).json({
     ok: false,
     error: message,
+    // Código para que el cliente reaccione (p. ej. CART_VERSION_CONFLICT → recargar el carrito).
+    ...(error.codigo && { codigo: error.codigo }),
     ...(details && { details })
   });
 };

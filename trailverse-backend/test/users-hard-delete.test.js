@@ -6,6 +6,7 @@ const profilesRepo = require("../src/repos/profiles.repo");
 const likesRepo = require("../src/repos/likes.repo");
 const commentsRepo = require("../src/repos/comments.repo");
 const cartRepo = require("../src/repos/cart.repo");
+const idempotencyRepo = require("../src/repos/idempotency-keys.repo");
 const usersService = require("../src/services/users.service");
 
 function simularBorrado({
@@ -22,8 +23,10 @@ function simularBorrado({
     deleteForUser: profilesRepo.deleteForUser,
     eliminarLikes: likesRepo.eliminarDeUsuario,
     eliminarComentarios: commentsRepo.eliminarDeUsuario,
-    eliminarCarrito: cartRepo.eliminarDeUsuario
+    eliminarCarrito: cartRepo.eliminarDeUsuario,
+    eliminarClaves: idempotencyRepo.eliminarDeUsuario
   };
+  idempotencyRepo.eliminarDeUsuario = async () => {};
 
   integrity.comprobarBorradoDefinitivo = async () => {};
   integrity.exigirOtroAdminActivo = async () => {};
@@ -41,6 +44,7 @@ function simularBorrado({
     likesRepo.eliminarDeUsuario = originals.eliminarLikes;
     commentsRepo.eliminarDeUsuario = originals.eliminarComentarios;
     cartRepo.eliminarDeUsuario = originals.eliminarCarrito;
+    idempotencyRepo.eliminarDeUsuario = originals.eliminarClaves;
   };
 }
 

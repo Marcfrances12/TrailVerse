@@ -41,7 +41,35 @@ TrailVerse/
 └── README.md
 ```
 
-## Puesta en marcha
+## Puesta en marcha con Docker (recomendado)
+
+Un solo comando arranca MongoDB, el backend, el agente IA y el frontend. MongoDB corre como **replica set** (`rs0`), necesario para las **transacciones** del carrito.
+
+Requisitos: Docker Desktop y los archivos `.env` de `trailverse-backend` y `trailverse-agent` (ver los `.env.example`). Compose sustituye `MONGODB_URI` por la del contenedor de Mongo, así que no hace falta tocarla.
+
+```bash
+docker compose up -d                 # arranca todo (la primera vez tarda unos minutos)
+docker compose ps                    # estado de los servicios
+docker compose logs -f backend       # logs de un servicio (backend, agent, frontend, mongo)
+docker compose exec backend npm test # tests del backend
+docker compose exec backend npm run seed   # datos demo (destructivo)
+docker compose down                  # para todo; los datos de Mongo se conservan
+docker compose up -d --build         # tras cambiar dependencias (package.json)
+```
+
+| Servicio | URL en tu PC |
+|---|---|
+| Frontend | http://localhost:4200 |
+| API | http://localhost:3000/api |
+| Agente IA | http://localhost:3001/api |
+| MongoDB | `mongodb://localhost:27018/?directConnection=true` (Compass) |
+
+- El código se monta desde las carpetas del proyecto: al guardar, el servicio se recarga solo.
+- Mongo usa el puerto **27018** en tu PC para no chocar con un MongoDB instalado en Windows (27017).
+- Los datos viven en el volumen `trailverse_mongo-data`. `docker compose down -v` lo borra (**destructivo**).
+- También se puede gestionar todo desde Docker Desktop, en el proyecto **trailverse**.
+
+## Puesta en marcha sin Docker
 
 ### Backend
 

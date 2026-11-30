@@ -68,6 +68,12 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
         return throwError(() => error);
       }
 
+      // "La misma petición sigue en curso" (Idempotency-Key): el servicio la reintenta solo, sin avisar.
+      const codigo = error instanceof HttpErrorResponse ? (error.error as { codigo?: string } | null)?.codigo : undefined;
+      if (codigo === 'IDEMPOTENCY_IN_PROGRESS' || codigo === 'IDEMPOTENCY_RETRY') {
+        return throwError(() => error);
+      }
+
       const { titulo, icono } = traducir(error);
 
       Swal.fire({
