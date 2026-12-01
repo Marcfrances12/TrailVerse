@@ -4,6 +4,8 @@ import Swal from 'sweetalert2';
 import { CartApiService, OpcionesCambio, nuevaClaveIdempotencia } from '../services/cart-api.service';
 import { CARRITO_VACIO, Cart } from '../models/cart.model';
 import { RecursoRespuesta } from '../models/api-response';
+import { OrdersApiService } from '../services/orders-api.service';
+import { Order } from '../models/order.model';
 
 /**
  * Carrito del usuario con sesión.
@@ -15,6 +17,7 @@ import { RecursoRespuesta } from '../models/api-response';
 @Injectable({ providedIn: 'root' })
 export class CartStore {
   private readonly api = inject(CartApiService);
+  private readonly ordersApi = inject(OrdersApiService);
 
   private readonly _carrito = signal<Cart>(CARRITO_VACIO);
   private readonly _cargando = signal(false);
@@ -120,6 +123,32 @@ export class CartStore {
     });
     if (!resultado.isConfirmed) return false;
     return this.ejecutar('*', this.api.vaciar(this.opcionesConVersion()));
+  }
+
+  /**
+   * Checkout: el servidor revisa el carrito y crea un pedido pendiente de pago (de momento sin descontar stock).
+   * Si va bien, el carrito queda vacío. Si alguna salida ya no se puede reservar, el interceptor
+   * muestra el motivo y se recarga el carrito para que el usuario vea qué líneas revisar.
+   */
+  async finalizarReserva(): Promise<Order | null> {
+    if (this._ocupado() || this.vacio() || this.hayNoDisponibles()) return null;
+    const sesion = this.sesion;
+    this._ocupado.set('checkout');
+    try {
+      const respuesta = await firstValueFrom(
+        this.ordersApi.checkout(nuevaClaveIdempotencia(), this._carrito().version)
+      );
+      if (sesion === this.sesion) {
+        this.ultimaCarga++;
+        this._carrito.set({ ...CARRITO_VACIO, version: this._carrito().version + 1 });
+      }
+      return respuesta.data;
+    } catch {
+      if (sesion === this.sesion) await this.cargar();
+      return null;
+    } finally {
+      if (sesion === this.sesion) this._ocupado.set(null);
+    }
   }
 
   private async ejecutar(clave: string, peticion: Observable<RecursoRespuesta<Cart>>): Promise<boolean> {

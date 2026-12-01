@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import Swal from 'sweetalert2';
 import { ProfilesApiService } from '../../../../core/services/profiles-api.service';
 import { AuthStore } from '../../../../core/stores/auth.store';
@@ -13,10 +13,12 @@ import { ComentarioPropio } from '../../../../core/models/comment.model';
 import { ShopRuta } from '../../../../core/models/shop.model';
 import { ShopRutaCard } from '../../../shop/components/shop-ruta-card/shop-ruta-card';
 import { Estrellas } from '../../../../shared/components/estrellas/estrellas';
-import { formatFecha } from '../../../../shared/utils/formatos';
+import { formatFecha, formatFechaHora, formatPrecio } from '../../../../shared/utils/formatos';
+import { OrdersApiService } from '../../../../core/services/orders-api.service';
+import { BookingTicketDetalle, Order } from '../../../../core/models/order.model';
 
-export type PestanaPerfil = 'favoritas' | 'opiniones' | 'editar';
-const PESTANAS: PestanaPerfil[] = ['favoritas', 'opiniones', 'editar'];
+export type PestanaPerfil = 'favoritas' | 'reservas' | 'opiniones' | 'editar';
+const PESTANAS: PestanaPerfil[] = ['favoritas', 'reservas', 'opiniones', 'editar'];
 
 @Component({
   selector: 'app-mi-perfil',
@@ -33,6 +35,8 @@ export class MiPerfil {
   private readonly perfiles = inject(ProfilesStore);
 
   readonly formatFecha = formatFecha;
+  readonly formatFechaHora = formatFechaHora;
+  readonly formatPrecio = formatPrecio;
 
   readonly perfil = signal<Profile | null>(null);
   readonly cargando = signal(true);
@@ -49,6 +53,12 @@ export class MiPerfil {
   readonly cargandoOpiniones = signal(true);
   readonly errorOpiniones = signal(false);
   readonly borrandoId = signal<string | null>(null);
+
+  /** Billetes emitidos (reservas pagadas) y pedidos que aún esperan el pago. */
+  readonly tickets = signal<BookingTicketDetalle[]>([]);
+  readonly pedidosPendientes = signal<Order[]>([]);
+  readonly cargandoReservas = signal(true);
+  readonly errorReservas = signal(false);
 
   /** Pestaña activa, guardada en la URL (?tab=opiniones) para poder enlazarla y volver atrás. */
   readonly pestana = signal<PestanaPerfil>(this.pestanaDeUrl());
@@ -96,6 +106,7 @@ export class MiPerfil {
     });
 
     this.cargarOpiniones();
+    this.cargarReservas(inject(OrdersApiService));
 
     this.api.miPerfil().subscribe({
       next: (respuesta) => {
@@ -167,6 +178,25 @@ export class MiPerfil {
         Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Opinión eliminada', showConfirmButton: false, timer: 2500, timerProgressBar: true });
       },
       error: () => this.borrandoId.set(null) // el interceptor muestra el aviso
+    });
+  }
+
+  plazas(n: number): string {
+    return `${n} ${n === 1 ? 'plaza' : 'plazas'}`;
+  }
+
+  private cargarReservas(api: OrdersApiService): void {
+    this.cargandoReservas.set(true);
+    forkJoin([api.misTickets(1, 50), api.misPedidos(1, 50)]).subscribe({
+      next: ([tickets, pedidos]) => {
+        this.tickets.set(tickets.data);
+        this.pedidosPendientes.set(pedidos.data.filter((pedido) => pedido.status === 'pending'));
+        this.cargandoReservas.set(false);
+      },
+      error: () => {
+        this.errorReservas.set(true);
+        this.cargandoReservas.set(false);
+      }
     });
   }
 

@@ -151,6 +151,28 @@
         Comentarios
       </a>
 
+      <a routerLink="/admin/pedidos"
+         routerLinkActive="bg-bosque-700 text-white"
+         class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-bosque-800"
+         (click)="cerrar()">
+        <svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+          <path d="M3 6h18 M16 10a4 4 0 0 1-8 0" />
+        </svg>
+        Gestión de pedidos
+      </a>
+
+      <a routerLink="/admin/tickets"
+         routerLinkActive="bg-bosque-700 text-white"
+         class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-bosque-800"
+         (click)="cerrar()">
+        <svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M3 9a3 3 0 0 0 0 6v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3a3 3 0 0 0 0-6V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2Z" />
+          <path d="M13 5v2 M13 11v2 M13 17v2" />
+        </svg>
+        Booking tickets
+      </a>
+
       <a routerLink="/admin/roles"
          routerLinkActive="bg-bosque-700 text-white"
          class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-bosque-800"

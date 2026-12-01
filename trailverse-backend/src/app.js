@@ -22,6 +22,8 @@ const adminRoutes = require("./routes/admin.routes");
 const likesRoutes = require("./routes/likes.routes");
 const commentsRoutes = require("./routes/comments.routes");
 const cartRoutes = require("./routes/cart.routes");
+const checkoutRoutes = require("./routes/checkout.routes");
+const ordersRoutes = require("./routes/orders.routes");
 const { notFound, errorHandler } = require("./middlewares/error.middleware");
 
 const app = express();
@@ -73,6 +75,8 @@ app.get("/", (req, res) => {
       likes: "/api/likes",
       comments: "/api/comments",
       cart: "/api/cart",
+      checkout: "/api/checkout",
+      orders: "/api/orders",
       health: "/api/health"
     }
   });
@@ -99,6 +103,8 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/likes", likesRoutes);
 app.use("/api/comments", commentsRoutes);
 app.use("/api/cart", cartRoutes);
+app.use("/api/checkout", checkoutRoutes);
+app.use("/api/orders", ordersRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

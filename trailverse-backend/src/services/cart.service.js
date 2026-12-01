@@ -272,6 +272,7 @@ module.exports = {
   vaciar,
   calcularCarrito,
   motivoNoDisponible,
+  bloquear,
   MENSAJES,
   MONEDA
 };

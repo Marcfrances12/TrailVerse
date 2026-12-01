@@ -57,7 +57,7 @@ const salidaParaCarrito = async (departureId, session = null) =>
     .lean();
 
 // Líneas del carrito con la salida y su ruta, en el orden en que se añadieron.
-const itemsDeCarrito = async (cartId) =>
+const itemsDeCarrito = async (cartId, session = null) =>
   CartItem.find({ cartId })
     .sort({ created_at: 1 })
     .populate({
@@ -65,6 +65,7 @@ const itemsDeCarrito = async (cartId) =>
       select: CAMPOS_SALIDA,
       populate: { path: "rutaId", select: CAMPOS_RUTA }
     })
+    .session(session)
     .lean();
 
 const buscarItem = async (cartId, departureId, session = null) =>

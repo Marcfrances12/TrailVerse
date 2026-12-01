@@ -116,10 +116,14 @@
           <span class="text-sm text-tinta-suave">Total ({{ plazas(store.totalItems()) }})</span>
           <strong class="text-2xl font-bold text-bosque-950">{{ formatPrecio(store.total(), store.currency()) }}</strong>
         </div>
-        <button type="button" disabled
-                class="w-full rounded-full bg-bosque-700 px-5 py-3 text-sm font-semibold text-white opacity-60">
-          Finalizar reserva (próximamente)
+        <button type="button" (click)="finalizarReserva()"
+                [disabled]="store.ocupado() !== null || store.hayNoDisponibles() || store.totalItems() === 0"
+                class="w-full rounded-full bg-bosque-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-bosque-600 disabled:cursor-not-allowed disabled:opacity-60">
+          {{ store.ocupado() === 'checkout' ? 'Creando pedido…' : 'Finalizar reserva' }}
         </button>
+        @if (store.hayNoDisponibles()) {
+          <p class="text-xs text-tierra-700">Quita o ajusta las salidas no disponibles para poder finalizar la reserva.</p>
+        }
       </aside>
     </div>
   }

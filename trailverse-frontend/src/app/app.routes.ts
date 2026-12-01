@@ -40,6 +40,12 @@ export const routes: Routes = [
         canActivate: [authGuard],
         loadChildren: () =>
           import('./features/cart/cart.routes').then((m) => m.CART_ROUTES)
+      },
+      {
+        path: 'checkout',
+        canActivate: [authGuard],
+        loadChildren: () =>
+          import('./features/checkout/checkout.routes').then((m) => m.CHECKOUT_ROUTES)
       }
     ]
   },
@@ -92,6 +98,16 @@ export const routes: Routes = [
         path: 'comentarios',
         loadChildren: () =>
           import('./features/comentarios/comentarios.routes').then((m) => m.COMENTARIOS_ROUTES)
+      },
+      {
+        path: 'pedidos',
+        loadChildren: () =>
+          import('./features/pedidos/pedidos.routes').then((m) => m.PEDIDOS_ROUTES)
+      },
+      {
+        path: 'tickets',
+        loadChildren: () =>
+          import('./features/pedidos/pedidos.routes').then((m) => m.TICKETS_ROUTES)
       },
       {
         path: 'roles',
