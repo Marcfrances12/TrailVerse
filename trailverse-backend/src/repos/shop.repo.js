@@ -112,13 +112,20 @@ async function rutasRelacionadas({ _id, locationId, categoryIds = [] }, limite) 
     .lean();
 }
 
-// Salidas abiertas, activas y futuras de una ruta.
+// Estados de salida que se muestran en la tienda: las abiertas y las completas ("full"),
+// para que el cliente vea las agotadas como "sold out" en vez de que desaparezcan.
+const ESTADOS_VISIBLES = ["open", "full"];
+
+// Una salida se puede reservar si está abierta y le quedan plazas (en una agregación).
+const RESERVABLE = { $and: [{ $eq: ["$status", "open"] }, { $gt: ["$stock", 0] }] };
+
+// Salidas activas y futuras de una ruta, abiertas o completas (sold out).
 async function salidasPublicasDeRuta(rutaId) {
   return Departure.find({
     rutaId,
     isActive: true,
     deleted_at: null,
-    status: "open",
+    status: { $in: ESTADOS_VISIBLES },
     startDate: { $gte: new Date() }
   })
     .select("startDate endDate meetingPoint price capacity stock status")
@@ -147,7 +154,13 @@ async function likesDeRutas(rutaIds) {
   ]);
 }
 
-// Precio más bajo de las salidas abiertas y futuras de cada ruta.
+/**
+ * Resumen de las próximas salidas de cada ruta, en una sola consulta:
+ * - amount/currency: precio más bajo de las salidas con plazas (si todas están agotadas, el de todas).
+ * - disponibles: salidas abiertas con plazas libres.
+ * - total: salidas futuras visibles (abiertas o completas).
+ * - plazas: plazas libres sumando todas las salidas disponibles.
+ */
 async function preciosDesdeDeRutas(rutaIds) {
   const ahora = new Date();
 
@@ -157,16 +170,21 @@ async function preciosDesdeDeRutas(rutaIds) {
         rutaId: { $in: rutaIds.map((id) => new mongoose.Types.ObjectId(id)) },
         isActive: true,
         deleted_at: null,
-        status: "open",
+        status: { $in: ESTADOS_VISIBLES },
         startDate: { $gte: ahora }
       }
     },
-    { $sort: { "price.amount": 1 } },
+    // Primero las reservables y, dentro de ellas, la más barata: así $first da su precio y moneda.
+    { $addFields: { _reservable: { $cond: [RESERVABLE, 0, 1] } } },
+    { $sort: { _reservable: 1, "price.amount": 1 } },
     {
       $group: {
         _id: "$rutaId",
         amount: { $first: "$price.amount" },
-        currency: { $first: "$price.currency" }
+        currency: { $first: "$price.currency" },
+        total: { $sum: 1 },
+        disponibles: { $sum: { $cond: [RESERVABLE, 1, 0] } },
+        plazas: { $sum: { $cond: [RESERVABLE, "$stock", 0] } }
       }
     }
   ]);

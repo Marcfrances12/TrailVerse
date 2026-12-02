@@ -181,6 +181,10 @@ export class MiPerfil {
     });
   }
 
+  formatHora(iso: string): string {
+    return new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  }
+
   plazas(n: number): string {
     return `${n} ${n === 1 ? 'plaza' : 'plazas'}`;
   }

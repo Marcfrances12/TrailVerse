@@ -3,11 +3,13 @@ import { Router, RouterLink } from '@angular/router';
 import { CartItem } from '../../../../core/models/cart.model';
 import { CartStore } from '../../../../core/stores/cart.store';
 import { formatFechaHora, formatPrecio } from '../../../../shared/utils/formatos';
+import { PedidosPendientes } from '../../../../shared/components/pedidos-pendientes/pedidos-pendientes';
+import { PedidosPendientesStore } from '../../../../core/stores/pedidos-pendientes.store';
 
 /** Página completa de la cesta: líneas con detalle de la salida y resumen del pedido. */
 @Component({
   selector: 'app-cart-page',
-  imports: [RouterLink],
+  imports: [RouterLink, PedidosPendientes],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './cart-page.html'
 })
@@ -21,6 +23,7 @@ export class CartPage {
     // Al entrar se recargan los datos para ver precios y plazas al día.
     this.store.cerrar();
     void this.store.cargar();
+    void inject(PedidosPendientesStore).cargar();
   }
 
   /** Crea el pedido y lleva a la pantalla de pago. */

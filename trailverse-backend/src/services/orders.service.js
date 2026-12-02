@@ -1,9 +1,11 @@
 const ordersRepo = require("../repos/orders.repo");
+const expiracion = require("./order-expiration.service");
 const AppError = require("../utils/AppError");
 const { validarConZod } = require("../utils/validar");
 const {
   orderIdParamSchema,
   paginaQuerySchema,
+  misPedidosQuerySchema,
   listarPedidosAdminQuerySchema,
   listarTicketsAdminQuerySchema
 } = require("../validators/orders.validator");
@@ -88,7 +90,9 @@ function presentarPedido(pedido, { lineas = [], pago = null, ticket = null, conU
     currency: pedido.currency,
     totalItems: pedido.totalItems,
     created_at: pedido.created_at,
+    expiresAt: pedido.expiresAt ?? null,
     paidAt: pedido.paidAt ?? null,
+    closedAt: pedido.closedAt ?? null,
     ...(conUsuario && { usuario: presentarUsuario(pedido.userId) }),
     items: lineas.map(presentarLinea),
     payment: presentarPago(pago),
@@ -145,6 +149,19 @@ const respuestaPaginada = ({ items, total }, { page, limit }, data) => ({
   totalPages: Math.max(1, Math.ceil(total / limit))
 });
 
+/**
+ * Antes de mostrar pedidos se caducan los que ya han pasado su hora, por si el proceso periódico
+ * aún no ha llegado: así nadie ve como "pendiente" un pedido que ya no se puede pagar.
+ * Si falla no impide la lectura (lo volverá a intentar el proceso periódico).
+ */
+async function caducarPendientes() {
+  try {
+    await expiracion.expirarCaducados();
+  } catch (error) {
+    console.error("[caducidad] No se pudieron caducar pedidos antes de leerlos:", error.message);
+  }
+}
+
 // ── Cliente ────────────────────────────────────────────────────────────────────
 
 function validarId(id) {
@@ -153,6 +170,7 @@ function validarId(id) {
 
 async function getPedidoDeUsuario(userId, orderId) {
   const id = validarId(orderId);
+  await caducarPendientes();
   const pedido = await ordersRepo.pedidoDeUsuario(id, userId);
   if (!pedido) throw AppError.notFound(MENSAJE_NO_ENCONTRADO);
   const [completo] = await completarPedidos([pedido]);
@@ -160,7 +178,8 @@ async function getPedidoDeUsuario(userId, orderId) {
 }
 
 async function misPedidos(userId, query = {}) {
-  const opciones = validarConZod(paginaQuerySchema, query, "query");
+  const opciones = validarConZod(misPedidosQuerySchema, query, "query");
+  await caducarPendientes();
   const resultado = await ordersRepo.listarPedidosDeUsuario(userId, opciones);
   return respuestaPaginada(resultado, opciones, await completarPedidos(resultado.items));
 }
@@ -175,12 +194,14 @@ async function misTickets(userId, query = {}) {
 
 async function listarPedidosAdmin(query = {}) {
   const opciones = validarConZod(listarPedidosAdminQuerySchema, query, "query");
+  await caducarPendientes();
   const resultado = await ordersRepo.listarPedidosAdmin(opciones);
   return respuestaPaginada(resultado, opciones, await completarPedidos(resultado.items, { conUsuario: true }));
 }
 
 async function getPedidoAdmin(orderId) {
   const id = validarId(orderId);
+  await caducarPendientes();
   const pedido = await ordersRepo.pedidoPorId(id);
   if (!pedido) throw AppError.notFound(MENSAJE_NO_ENCONTRADO);
   const [completo] = await completarPedidos([pedido], { conUsuario: true });

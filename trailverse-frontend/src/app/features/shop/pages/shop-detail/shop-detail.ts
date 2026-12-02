@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { ComentarioEstadisticas } from '../../../../core/models/comment.model';
 import { Dificultad, ETIQUETAS_DIFICULTAD } from '../../../../core/models/ruta.model';
-import { ShopImagen } from '../../../../core/models/shop.model';
+import { ShopImagen, salidaAgotada } from '../../../../core/models/shop.model';
 import { ShopStore } from '../../../../core/stores/shop.store';
 import { AuthStore } from '../../../../core/stores/auth.store';
 import { CartStore } from '../../../../core/stores/cart.store';
@@ -105,7 +105,7 @@ export class ShopDetail {
 
   readonly textoBotonCarrito = computed(() => {
     const salida = this.store.salidaSeleccionada();
-    if (!salida) return 'Elige una fecha';
+    if (!salida) return this.todoAgotado() ? 'Sold out · sin plazas' : 'Elige una fecha';
     if (!this.auth.isAuthenticated()) return 'Inicia sesión para reservar';
     if (this.anadiendo()) return 'Añadiendo…';
     if (this.plazasLibres() === 0) return 'Ya tienes todas las plazas en el carrito';
@@ -137,8 +137,16 @@ export class ShopDetail {
 
   readonly haySalidasOcultas = computed(() => this.salidasOrdenadas().length > MAX_SALIDAS_VISIBLES);
 
+  readonly salidaAgotada = salidaAgotada;
+
+  /** Salidas que aún se pueden reservar. */
+  readonly salidasDisponibles = computed(() => this.store.salidas().filter((salida) => !salidaAgotada(salida)).length);
+
+  /** Hay salidas pero todas están agotadas. */
+  readonly todoAgotado = computed(() => this.store.salidas().length > 0 && this.salidasDisponibles() === 0);
+
   readonly precioDesde = computed(() => {
-    const conPlazas = this.store.salidas().filter((salida) => salida.stock > 0);
+    const conPlazas = this.store.salidas().filter((salida) => !salidaAgotada(salida));
     if (!conPlazas.length) return null;
     return conPlazas.reduce((minima, salida) => (salida.price.amount < minima.price.amount ? salida : minima)).price;
   });

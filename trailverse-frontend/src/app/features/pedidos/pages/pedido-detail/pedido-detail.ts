@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { CLASES_ESTADO, ETIQUETAS_PEDIDO, ETIQUETAS_TICKET, Order } from '../../../../core/models/order.model';
+import { CLASES_ESTADO, ETIQUETAS_PAGO, ETIQUETAS_PEDIDO, ETIQUETAS_TICKET, Order } from '../../../../core/models/order.model';
 import { OrdersApiService } from '../../../../core/services/orders-api.service';
 import { ErrorState } from '../../../../shared/components/error-state/error-state';
 import { formatFechaHora, formatPrecio } from '../../../../shared/utils/formatos';
@@ -18,6 +18,7 @@ export class PedidoDetail {
   readonly formatPrecio = formatPrecio;
   readonly etiquetas = ETIQUETAS_PEDIDO;
   readonly etiquetasTicket = ETIQUETAS_TICKET;
+  readonly etiquetasPago = ETIQUETAS_PAGO;
   readonly clases = CLASES_ESTADO;
 
   readonly pedido = signal<Order | null>(null);

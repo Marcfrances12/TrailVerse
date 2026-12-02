@@ -60,6 +60,12 @@ async function enriquecerRutas(items) {
       ...ruta,
       coverImage: portadaDe(imagenesPorRuta.get(String(ruta._id)) ?? [], ruta.coverImage),
       precioDesde: precio ? { amount: precio.amount, currency: precio.currency } : null,
+      // Próximas salidas: cuántas se pueden reservar y cuántas hay en total (las demás, agotadas).
+      salidas: {
+        disponibles: precio?.disponibles ?? 0,
+        total: precio?.total ?? 0,
+        plazas: precio?.plazas ?? 0
+      },
       likes: likesPorRuta.get(String(ruta._id)) ?? 0
     };
   });

@@ -27,6 +27,7 @@ export class PedidoList {
     ['', 'Todos'],
     ['pending', 'Pendientes'],
     ['paid', 'Pagados'],
+    ['expired', 'Caducados'],
     ['cancelled', 'Cancelados']
   ];
 

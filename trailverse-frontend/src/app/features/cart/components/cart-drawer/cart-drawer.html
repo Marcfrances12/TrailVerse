@@ -20,6 +20,9 @@
       </header>
 
       <div class="flex-1 overflow-y-auto px-5 py-4">
+        @if (pendientes.hayPendientes()) {
+          <div class="mb-4"><app-pedidos-pendientes [compacto]="true" /></div>
+        }
         @if (store.cargando() && store.vacio()) {
           <p role="status" class="text-sm text-tinta-suave">Cargando carrito…</p>
         } @else if (store.vacio()) {

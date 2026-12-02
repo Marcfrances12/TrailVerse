@@ -25,6 +25,7 @@ const cartRoutes = require("./routes/cart.routes");
 const checkoutRoutes = require("./routes/checkout.routes");
 const ordersRoutes = require("./routes/orders.routes");
 const { notFound, errorHandler } = require("./middlewares/error.middleware");
+const { iniciarExpiracionAutomatica } = require("./services/order-expiration.service");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -111,6 +112,8 @@ app.use(errorHandler);
 
 connectDB()
   .then(() => {
+    // Caduca cada minuto los pedidos pendientes que no se han pagado a tiempo y devuelve sus plazas.
+    iniciarExpiracionAutomatica();
     app.listen(PORT, () => {
       console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
     });

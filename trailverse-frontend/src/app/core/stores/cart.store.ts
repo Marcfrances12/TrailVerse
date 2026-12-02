@@ -5,6 +5,7 @@ import { CartApiService, OpcionesCambio, nuevaClaveIdempotencia } from '../servi
 import { CARRITO_VACIO, Cart } from '../models/cart.model';
 import { RecursoRespuesta } from '../models/api-response';
 import { OrdersApiService } from '../services/orders-api.service';
+import { PedidosPendientesStore } from './pedidos-pendientes.store';
 import { Order } from '../models/order.model';
 
 /**
@@ -18,6 +19,7 @@ import { Order } from '../models/order.model';
 export class CartStore {
   private readonly api = inject(CartApiService);
   private readonly ordersApi = inject(OrdersApiService);
+  private readonly pendientes = inject(PedidosPendientesStore);
 
   private readonly _carrito = signal<Cart>(CARRITO_VACIO);
   private readonly _cargando = signal(false);
@@ -141,6 +143,7 @@ export class CartStore {
       if (sesion === this.sesion) {
         this.ultimaCarga++;
         this._carrito.set({ ...CARRITO_VACIO, version: this._carrito().version + 1 });
+        this.pendientes.anadir(respuesta.data);
       }
       return respuesta.data;
     } catch {

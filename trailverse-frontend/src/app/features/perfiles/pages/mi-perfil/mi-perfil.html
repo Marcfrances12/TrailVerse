@@ -148,6 +148,9 @@
                   <li class="flex flex-wrap items-center justify-between gap-3 text-sm">
                     <span class="text-amber-900">
                       {{ formatFechaHora(pedido.created_at) }} · {{ plazas(pedido.totalItems) }} · {{ formatPrecio(pedido.amount, pedido.currency) }}
+                      @if (pedido.expiresAt) {
+                        <span class="block text-xs">Plazas reservadas hasta las {{ formatHora(pedido.expiresAt) }}</span>
+                      }
                     </span>
                     <a [routerLink]="['/checkout', pedido._id]"
                        class="rounded-full bg-bosque-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-bosque-600">Completar pago</a>

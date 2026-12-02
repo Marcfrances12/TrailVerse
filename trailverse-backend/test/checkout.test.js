@@ -4,6 +4,7 @@ const cartRepo = require("../src/repos/cart.repo");
 const ordersRepo = require("../src/repos/orders.repo");
 const checkoutService = require("../src/services/checkout.service");
 const ordersService = require("../src/services/orders.service");
+const expiracion = require("../src/services/order-expiration.service");
 const AppError = require("../src/utils/AppError");
 const transaccion = require("../src/utils/transaccion");
 
@@ -33,6 +34,7 @@ const salida = (id, extra = {}) => ({
   meetingPoint: "Parking",
   price: { amount: 25.5, currency: "EUR" },
   stock: 5,
+  capacity: 10,
   status: "open",
   isActive: true,
   deleted_at: null,
@@ -76,11 +78,19 @@ function bdFalsa({ salidas = {}, items = [], conCarrito = true, usuarioActivo = 
       usuarioActivo: async (userId) => (usuarioActivo ? { _id: userId } : null),
       reservarPlazas: async (departureId, cantidad) => {
         const s = salidas[String(departureId)];
-        if (!s || s.stock < cantidad || s.status !== "open") return null;
+        if (!s || s.stock < cantidad || s.status !== "open" || !s.isActive || s.deleted_at) return null;
         s.stock -= cantidad;
         return { ...s };
       },
-      liberarPlazas: async (departureId, cantidad) => { salidas[String(departureId)].stock += cantidad; },
+      liberarPlazas: async (departureId, cantidad) => {
+        const s = salidas[String(departureId)];
+        if (s) s.stock = Math.min(s.stock + cantidad, s.capacity);
+      },
+      salidasPorIds: async (ids) => ids.map((id) => salidas[String(id)]).filter(Boolean).map((s) => ({ ...s })),
+      contarPendientesVigentes: async (userId, fecha) =>
+        estado.pedidos.filter((p) =>
+          String(p.userId) === String(userId) && p.status === "pending" && (!p.expiresAt || p.expiresAt > fecha)
+        ).length,
       crearPedido: async (datos) => {
         const pedido = { _id: nuevoId(), paidAt: null, created_at: new Date(), ...datos };
         estado.pedidos.push(pedido);
@@ -106,7 +116,9 @@ function bdFalsa({ salidas = {}, items = [], conCarrito = true, usuarioActivo = 
         return pedido ? { ...pedido } : null;
       },
       marcarPedidoPagado: async (orderId, fecha) => {
-        const pedido = estado.pedidos.find((p) => String(p._id) === String(orderId) && p.status === "pending");
+        const pedido = estado.pedidos.find((p) =>
+          String(p._id) === String(orderId) && p.status === "pending" && (!p.expiresAt || p.expiresAt > fecha)
+        );
         if (!pedido) return null;
         Object.assign(pedido, { status: "paid", paidAt: fecha });
         return { ...pedido };
@@ -114,6 +126,28 @@ function bdFalsa({ salidas = {}, items = [], conCarrito = true, usuarioActivo = 
       marcarPagoPagado: async (orderId, fecha) => {
         const pago = estado.pagos.find((p) => String(p.orderId) === String(orderId) && p.status === "pending");
         if (pago) Object.assign(pago, { status: "paid", paidAt: fecha });
+      },
+      cerrarPedidoPendiente: async (orderId, nuevo, fecha) => {
+        const pedido = estado.pedidos.find((p) =>
+          String(p._id) === String(orderId) && p.status === "pending" &&
+          (nuevo !== "expired" || (p.expiresAt && p.expiresAt <= fecha))
+        );
+        if (!pedido) return null;
+        Object.assign(pedido, { status: nuevo, closedAt: fecha });
+        return { ...pedido };
+      },
+      cerrarPago: async (orderId, nuevo) => {
+        const pago = estado.pagos.find((p) => String(p.orderId) === String(orderId) && p.status === "pending");
+        if (pago) pago.status = nuevo;
+      },
+      pedidosCaducados: async (fecha, limite) =>
+        estado.pedidos
+          .filter((p) => p.status === "pending" && p.expiresAt && p.expiresAt <= fecha)
+          .slice(0, limite)
+          .map((p) => ({ _id: p._id })),
+      listarPedidosDeUsuario: async (userId, { status } = {}) => {
+        const items = estado.pedidos.filter((p) => String(p.userId) === String(userId) && (!status || p.status === status));
+        return { items: items.map((p) => ({ ...p })), total: items.length };
       },
       emitirTicket: async ({ orderId, userId, amount, currency, code, fecha }) => {
         let ticket = estado.tickets.find((t) => String(t.orderId) === String(orderId));
@@ -167,18 +201,18 @@ const carritoConDos = () => ({
   ]
 });
 
-// Ejecuta una prueba con el descuento de stock activado (desactivado por defecto en esta versión).
-async function conDescuentoDeStock(ejecutar) {
-  checkoutService.CONFIG.descontarStock = true;
-  try {
-    return await ejecutar();
-  } finally {
-    checkoutService.CONFIG.descontarStock = false;
-  }
-}
+const haceUnMinuto = () => new Date(Date.now() - 60 * 1000);
+const codigoDe = (codigo) => (error) => {
+  assert.ok(error instanceof AppError, error?.message);
+  assert.equal(error.codigo, codigo);
+  return true;
+};
 
-test("checkout crea pedido pending con sus líneas y pago, vacía el carrito y NO descuenta stock", async () => {
+// ── Checkout ──────────────────────────────────────────────────────────────────
+
+test("checkout crea pedido pending, descuenta stock, caduca en 15 min y vacía el carrito", async () => {
   await conBd(carritoConDos(), async (estado) => {
+    const antes = Date.now();
     const pedido = await checkoutService.checkout(USER_ID);
 
     assert.equal(pedido.status, "pending");
@@ -192,20 +226,30 @@ test("checkout crea pedido pending con sus líneas y pago, vacía el carrito y N
     assert.equal(pedido.payment.amount, 61);
     assert.equal(pedido.ticket, null);
 
-    assert.equal(estado.salidas[DEP_A].stock, 5);
-    assert.equal(estado.salidas[DEP_B].stock, 3);
+    const minutos = (new Date(pedido.expiresAt).getTime() - antes) / 60000;
+    assert.ok(minutos > 14.9 && minutos <= 15.1, `caduca en ${minutos} min`);
+    assert.equal(estado.pedidos[0].stockReservado, true);
+
+    assert.equal(estado.salidas[DEP_A].stock, 3);
+    assert.equal(estado.salidas[DEP_B].stock, 2);
     assert.equal(estado.items.length, 0);
   });
 });
 
-test("con el descuento de stock activado, el checkout descuenta las plazas", async () => {
-  await conDescuentoDeStock(() =>
-    conBd(carritoConDos(), async (estado) => {
-      await checkoutService.checkout(USER_ID);
-      assert.equal(estado.salidas[DEP_A].stock, 3);
-      assert.equal(estado.salidas[DEP_B].stock, 2);
-    })
-  );
+test("ORDER_EXPIRATION_MINUTES cambia el tiempo para pagar", async () => {
+  const original = process.env.ORDER_EXPIRATION_MINUTES;
+  process.env.ORDER_EXPIRATION_MINUTES = "5";
+  try {
+    await conBd(carritoConDos(), async () => {
+      const antes = Date.now();
+      const pedido = await checkoutService.checkout(USER_ID);
+      const minutos = (new Date(pedido.expiresAt).getTime() - antes) / 60000;
+      assert.ok(minutos > 4.9 && minutos <= 5.1);
+    });
+  } finally {
+    if (original === undefined) delete process.env.ORDER_EXPIRATION_MINUTES;
+    else process.env.ORDER_EXPIRATION_MINUTES = original;
+  }
 });
 
 test("checkout sin carrito o con el carrito vacío → 409", async () => {
@@ -242,42 +286,70 @@ test("checkout con una línea no disponible → 409 con el motivo y sin tocar na
   });
 });
 
-test("checkout con más plazas en el carrito que stock → 409", async () => {
+test("checkout con más plazas en el carrito que stock → 409 sin descontar nada", async () => {
   const datos = carritoConDos();
   datos.salidas[DEP_A].stock = 1;
   await conBd(datos, async (estado) => {
     await assert.rejects(checkoutService.checkout(USER_ID), esError(409));
     assert.equal(estado.pedidos.length, 0);
+    assert.equal(estado.salidas[DEP_B].stock, 3);
   });
 });
 
 test("checkout con una versión del carrito antigua (If-Match) → 409", async () => {
   await conBd({ ...carritoConDos(), version: 4 }, async (estado) => {
-    await assert.rejects(checkoutService.checkout(USER_ID, { versionEsperada: 3 }), (error) => {
-      assert.equal(error.codigo, "CART_VERSION_CONFLICT");
-      return true;
-    });
+    await assert.rejects(checkoutService.checkout(USER_ID, { versionEsperada: 3 }), codigoDe("CART_VERSION_CONFLICT"));
     assert.equal(estado.pedidos.length, 0);
   });
 });
 
-test("con el descuento de stock activado, si una salida se queda sin plazas a mitad se devuelven las ya reservadas", async () => {
-  await conDescuentoDeStock(() => conBd(carritoConDos(), async (estado) => {
+test("si una salida se queda sin plazas a mitad del checkout se devuelven las ya reservadas", async () => {
+  await conBd(carritoConDos(), async (estado) => {
     const original = ordersRepo.reservarPlazas;
     ordersRepo.reservarPlazas = async (departureId, cantidad) =>
       String(departureId) === DEP_B ? null : original(departureId, cantidad);
 
-    await assert.rejects(checkoutService.checkout(USER_ID), (error) => {
-      assert.equal(error.codigo, "CHECKOUT_NO_STOCK");
-      return true;
-    });
+    await assert.rejects(checkoutService.checkout(USER_ID), codigoDe("CHECKOUT_NO_STOCK"));
     assert.equal(estado.salidas[DEP_A].stock, 5);
     assert.equal(estado.pedidos.length, 0);
     assert.equal(estado.items.length, 2);
-  }));
+  });
 });
 
-test("pagar marca pedido y pago como paid y emite un billete issued", async () => {
+test("dos checkouts a la vez por la última plaza: solo uno se la queda", async () => {
+  const datos = {
+    salidas: { [DEP_A]: salida(DEP_A, { stock: 1 }) },
+    items: [{ _id: "i1", departureId: DEP_A, quantity: 1 }]
+  };
+  await conBd(datos, async (estado) => {
+    // Simula que el segundo checkout leyó el carrito antes de que el primero descontara.
+    const resultados = await Promise.allSettled([checkoutService.checkout(USER_ID), checkoutService.checkout(USER_ID)]);
+    const ok = resultados.filter((r) => r.status === "fulfilled");
+    assert.equal(ok.length, 1);
+    assert.equal(estado.salidas[DEP_A].stock, 0);
+    assert.equal(estado.pedidos.length, 1);
+  });
+});
+
+test("no deja tener más de 3 pedidos pendientes sin caducar", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pendiente = (extra) => ({ _id: `p${estado.pedidos.length}`, userId: USER_ID, status: "pending", ...extra });
+    const futuro = new Date(Date.now() + 10 * 60 * 1000);
+    estado.pedidos.push(pendiente({ expiresAt: futuro }), pendiente({ expiresAt: futuro }), pendiente({ expiresAt: futuro }));
+
+    await assert.rejects(checkoutService.checkout(USER_ID), codigoDe("TOO_MANY_PENDING_ORDERS"));
+    assert.equal(estado.salidas[DEP_A].stock, 5);
+
+    // Uno caducado ya no cuenta.
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+    const pedido = await checkoutService.checkout(USER_ID);
+    assert.equal(pedido.status, "pending");
+  });
+});
+
+// ── Pago ──────────────────────────────────────────────────────────────────────
+
+test("pagar: pending → paid, pago paid, billete issued y el stock sigue descontado", async () => {
   await conBd(carritoConDos(), async (estado) => {
     const pedido = await checkoutService.checkout(USER_ID);
     const pagado = await checkoutService.pagar(USER_ID, pedido._id);
@@ -289,6 +361,8 @@ test("pagar marca pedido y pago como paid y emite un billete issued", async () =
     assert.equal(pagado.ticket.amount, 61);
     assert.match(pagado.ticket.code, /^TV-[A-Z2-9]{8}$/);
     assert.equal(estado.tickets.length, 1);
+    assert.equal(estado.salidas[DEP_A].stock, 3);
+    assert.equal(estado.salidas[DEP_B].stock, 2);
   });
 });
 
@@ -307,20 +381,175 @@ test("pagar dos veces (o a la vez) no crea un segundo billete", async () => {
   });
 });
 
-test("no se puede pagar el pedido de otro usuario ni uno cancelado", async () => {
+test("no se puede pagar el pedido de otro usuario, uno cancelado ni uno caducado", async () => {
   await conBd(carritoConDos(), async (estado) => {
     const pedido = await checkoutService.checkout(USER_ID);
     await assert.rejects(checkoutService.pagar(OTRO_USER, pedido._id), esError(404));
 
     estado.pedidos[0].status = "cancelled";
-    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), esError(409));
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("ORDER_CANCELLED"));
+    estado.pedidos[0].status = "expired";
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("ORDER_EXPIRED"));
     assert.equal(estado.tickets.length, 0);
+  });
+});
+
+test("pagar fuera de plazo → 409, el pedido y el pago caducan y se devuelven las plazas", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("ORDER_EXPIRED"));
+    assert.equal(estado.pedidos[0].status, "expired");
+    assert.ok(estado.pedidos[0].closedAt);
+    assert.equal(estado.pagos[0].status, "expired");
+    assert.equal(estado.tickets.length, 0);
+    assert.equal(estado.salidas[DEP_A].stock, 5);
+    assert.equal(estado.salidas[DEP_B].stock, 3);
+  });
+});
+
+test("pagar con una salida cancelada después del checkout → 409, pedido cancelado y plazas devueltas", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.salidas[DEP_B].status = "cancelled";
+
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), (error) => {
+      codigoDe("ORDER_CANCELLED")(error);
+      assert.equal(error.details[0].campo, DEP_B);
+      return true;
+    });
+    assert.equal(estado.pedidos[0].status, "cancelled");
+    assert.equal(estado.pagos[0].status, "cancelled");
+    assert.equal(estado.tickets.length, 0);
+    assert.equal(estado.salidas[DEP_A].stock, 5);
+    assert.equal(estado.salidas[DEP_B].stock, 3);
+  });
+});
+
+test("pagar con una salida que ya se ha realizado o se ha borrado → pedido cancelado", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.salidas[DEP_A].startDate = haceUnMinuto();
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("ORDER_CANCELLED"));
+    assert.equal(estado.pedidos[0].status, "cancelled");
+  });
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.salidas[DEP_B].deleted_at = new Date();
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("ORDER_CANCELLED"));
+  });
+});
+
+test("pagar con un pago que no cuadra con el pedido → 409 y no se cobra", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.pagos[0].amount = 1;
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), codigoDe("PAYMENT_INVALID"));
+    assert.equal(estado.pedidos[0].status, "pending");
+    assert.equal(estado.tickets.length, 0);
+  });
+});
+
+test("pagar con un usuario desactivado tras el checkout → 403", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    ordersRepo.usuarioActivo = async () => null;
+    await assert.rejects(checkoutService.pagar(USER_ID, pedido._id), esError(403));
+    assert.equal(estado.pedidos[0].status, "pending");
   });
 });
 
 test("pagar con un id no válido → 400", async () => {
   await conBd({}, async () => {
     await assert.rejects(checkoutService.pagar(USER_ID, "no-es-un-id"), esError(400));
+  });
+});
+
+// ── Caducidad ─────────────────────────────────────────────────────────────────
+
+test("expirarCaducados cierra solo los caducados, devuelve sus plazas y es idempotente", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    await checkoutService.checkout(USER_ID);
+    estado.items = [{ _id: "i3", departureId: DEP_A, quantity: 1 }];
+    await checkoutService.checkout(USER_ID);
+    assert.equal(estado.salidas[DEP_A].stock, 2);
+
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+    assert.equal(await expiracion.expirarCaducados(), 1);
+    assert.equal(estado.pedidos[0].status, "expired");
+    assert.equal(estado.pedidos[1].status, "pending");
+    assert.equal(estado.salidas[DEP_A].stock, 4);
+    assert.equal(estado.salidas[DEP_B].stock, 3);
+
+    // Repetirlo no devuelve las plazas otra vez.
+    assert.equal(await expiracion.expirarCaducados(), 0);
+    assert.equal(estado.salidas[DEP_A].stock, 4);
+  });
+});
+
+test("un pedido pagado ya no se puede caducar ni cancelar", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    await checkoutService.pagar(USER_ID, pedido._id);
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+
+    assert.equal(await expiracion.expirarCaducados(), 0);
+    assert.equal(await expiracion.cerrarPedido(pedido._id, "cancelled"), null);
+    assert.equal(estado.pedidos[0].status, "paid");
+    assert.equal(estado.salidas[DEP_A].stock, 3);
+  });
+});
+
+test("al devolver plazas nunca se pasa de la capacidad de la salida", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    await checkoutService.checkout(USER_ID);
+    estado.salidas[DEP_A].capacity = 4; // el admin ha reducido la capacidad
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+    await expiracion.expirarCaducados();
+    assert.equal(estado.salidas[DEP_A].stock, 4);
+  });
+});
+
+test("los pedidos antiguos sin stock reservado caducan sin devolver plazas", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    await checkoutService.checkout(USER_ID);
+    Object.assign(estado.pedidos[0], { stockReservado: false, expiresAt: haceUnMinuto() });
+    await expiracion.expirarCaducados();
+    assert.equal(estado.pedidos[0].status, "expired");
+    assert.equal(estado.salidas[DEP_A].stock, 3);
+  });
+});
+
+test("al leer los pedidos se caducan los que ya han pasado su hora", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pedido = await checkoutService.checkout(USER_ID);
+    estado.pedidos[0].expiresAt = haceUnMinuto();
+
+    const lista = await ordersService.misPedidos(USER_ID, {});
+    assert.equal(lista.data[0].status, "expired");
+    const detalle = await ordersService.getPedidoDeUsuario(USER_ID, pedido._id);
+    assert.equal(detalle.status, "expired");
+    assert.equal(detalle.payment.status, "expired");
+    assert.equal(estado.salidas[DEP_A].stock, 5);
+  });
+});
+
+// ── Lectura ───────────────────────────────────────────────────────────────────
+
+test("misPedidos con ?status=pending devuelve solo los pendientes de pago (para poder volver a pagarlos)", async () => {
+  await conBd(carritoConDos(), async (estado) => {
+    const pagado = await checkoutService.checkout(USER_ID);
+    await checkoutService.pagar(USER_ID, pagado._id);
+    estado.items = [{ _id: "i3", departureId: DEP_A, quantity: 1 }];
+    const pendiente = await checkoutService.checkout(USER_ID);
+
+    const resultado = await ordersService.misPedidos(USER_ID, { status: "pending" });
+    assert.equal(resultado.total, 1);
+    assert.equal(resultado.data[0]._id, String(pendiente._id));
+    assert.ok(resultado.data[0].expiresAt);
+
+    await assert.rejects(ordersService.misPedidos(USER_ID, { status: "raro" }), esError(400));
   });
 });
 

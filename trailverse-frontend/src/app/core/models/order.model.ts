@@ -1,5 +1,5 @@
-export type EstadoPedido = 'pending' | 'paid' | 'cancelled';
-export type EstadoPago = 'pending' | 'paid';
+export type EstadoPedido = 'pending' | 'paid' | 'expired' | 'cancelled';
+export type EstadoPago = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type EstadoTicket = 'pending' | 'issued';
 
 /** Línea del pedido: el precio y los datos de la salida se copian en el momento del checkout. */
@@ -56,7 +56,11 @@ export interface Order {
   currency: 'EUR';
   totalItems: number;
   created_at: string;
+  /** Hasta cuándo se puede pagar; después caduca y se liberan las plazas. */
+  expiresAt: string | null;
   paidAt: string | null;
+  /** Cuándo caducó o se canceló. */
+  closedAt: string | null;
   /** Solo en las respuestas de admin. */
   usuario?: UsuarioPedido;
   items: OrderItem[];
@@ -97,6 +101,14 @@ export interface FiltrosTicketsAdmin {
 export const ETIQUETAS_PEDIDO: Record<EstadoPedido, string> = {
   pending: 'Pendiente de pago',
   paid: 'Pagado',
+  expired: 'Caducado',
+  cancelled: 'Cancelado'
+};
+
+export const ETIQUETAS_PAGO: Record<EstadoPago, string> = {
+  pending: 'Pendiente',
+  paid: 'Pagado',
+  expired: 'Caducado',
   cancelled: 'Cancelado'
 };
 
@@ -105,8 +117,9 @@ export const ETIQUETAS_TICKET: Record<EstadoTicket, string> = {
   issued: 'Emitido'
 };
 
-export const CLASES_ESTADO: Record<EstadoPedido | EstadoTicket, string> = {
+export const CLASES_ESTADO: Record<EstadoPedido | EstadoPago | EstadoTicket, string> = {
   pending: 'bg-amber-100 text-amber-800',
+  expired: 'bg-crema-200 text-tinta-suave',
   paid: 'bg-bosque-100 text-bosque-800',
   issued: 'bg-bosque-100 text-bosque-800',
   cancelled: 'bg-red-100 text-red-700'

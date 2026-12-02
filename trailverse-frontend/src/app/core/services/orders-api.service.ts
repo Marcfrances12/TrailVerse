@@ -5,6 +5,7 @@ import { ApiService } from './api.service';
 import { RecursoRespuesta } from '../models/api-response';
 import {
   BookingTicketDetalle,
+  EstadoPedido,
   FiltrosPedidosAdmin,
   FiltrosTicketsAdmin,
   Order,
@@ -45,8 +46,9 @@ export class OrdersApiService {
     return this.api.get<RecursoRespuesta<Order>>(`/orders/me/${encodeURIComponent(orderId)}`);
   }
 
-  misPedidos(page = 1, limit = 10): Observable<Pagina<Order>> {
-    return this.api.get<Pagina<Order>>('/orders/me', { params: aParams({ page, limit }) });
+  /** Mis pedidos; con status solo los de ese estado (p. ej. 'pending' = pendientes de pago). */
+  misPedidos(page = 1, limit = 10, status?: EstadoPedido): Observable<Pagina<Order>> {
+    return this.api.get<Pagina<Order>>('/orders/me', { params: aParams({ page, limit, status }) });
   }
 
   misTickets(page = 1, limit = 20): Observable<Pagina<BookingTicketDetalle>> {

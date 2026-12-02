@@ -1,6 +1,6 @@
 <section class="mx-auto max-w-4xl space-y-6 py-6">
   <header>
-    <a routerLink="/carrito" class="text-sm font-semibold text-bosque-700 hover:text-bosque-500">← Volver a la cesta</a>
+    <a routerLink="/shop" class="text-sm font-semibold text-bosque-700 hover:text-bosque-500">← Seguir explorando rutas</a>
     <h1 class="mt-2 font-display text-3xl font-bold text-bosque-950">Finalizar reserva</h1>
   </header>
 
@@ -45,12 +45,27 @@
         </div>
 
         @if (p.status === 'pending') {
-          <p class="text-xs text-tinta-suave">Completa el pago para confirmar tu reserva y recibir tu billete.</p>
-          <button type="button" (click)="pagar()" [disabled]="pagando()"
+          @if (cuentaAtras(); as tiempo) {
+            <div class="rounded-2xl px-4 py-3 text-sm"
+                 [class.bg-amber-50]="(restanteMs() ?? 0) > 60000" [class.text-amber-900]="(restanteMs() ?? 0) > 60000"
+                 [class.bg-red-50]="(restanteMs() ?? 0) <= 60000" [class.text-red-700]="(restanteMs() ?? 0) <= 60000"
+                 role="timer" aria-live="off">
+              @if (tiempoAgotado()) {
+                El tiempo para pagar ha terminado. Liberando las plazas…
+              } @else {
+                Tus plazas están reservadas durante <strong class="font-mono">{{ tiempo }}</strong>.
+                Si no pagas antes, el pedido caducará y se liberarán.
+              }
+            </div>
+          } @else {
+            <p class="text-xs text-tinta-suave">Completa el pago para confirmar tu reserva y recibir tu billete.</p>
+          }
+          <button type="button" (click)="pagar()" [disabled]="pagando() || tiempoAgotado()"
                   class="w-full rounded-full bg-bosque-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-bosque-600 disabled:opacity-60">
             {{ pagando() ? 'Procesando pago…' : 'Pagar ' + formatPrecio(p.amount, p.currency) }}
           </button>
           <p class="text-center text-[11px] text-tinta-suave">Pago de prueba: no se realiza ningún cargo.</p>
+          <p class="text-center text-[11px] text-tinta-suave">¿Lo dejas para luego? Lo tendrás en tu cesta y en <a routerLink="/perfil" [queryParams]="{ tab: 'reservas' }" class="font-semibold underline">Mis reservas</a> mientras no caduque.</p>
         } @else if (p.status === 'paid') {
           <div class="rounded-2xl bg-bosque-50 p-4 text-sm text-bosque-900">
             <p class="font-semibold">Reserva confirmada</p>
@@ -62,8 +77,17 @@
              class="block w-full rounded-full bg-bosque-700 px-5 py-3 text-center text-sm font-semibold text-white hover:bg-bosque-600">
             Ver mis reservas
           </a>
+        } @else if (p.status === 'expired') {
+          <div class="space-y-3 rounded-2xl bg-crema-100 p-4 text-sm text-tinta">
+            <p class="font-semibold">Este pedido ha caducado</p>
+            <p class="text-tinta-suave">No se pagó a tiempo y las plazas se han liberado{{ p.closedAt ? ' el ' + formatFechaHora(p.closedAt) : '' }}. Puedes volver a reservarlas si siguen disponibles.</p>
+          </div>
+          <a routerLink="/shop" class="block w-full rounded-full bg-bosque-700 px-5 py-3 text-center text-sm font-semibold text-white hover:bg-bosque-600">Volver a la tienda</a>
         } @else {
-          <p class="rounded-2xl bg-red-50 p-4 text-sm text-red-700">Este pedido está cancelado.</p>
+          <div class="space-y-1 rounded-2xl bg-red-50 p-4 text-sm text-red-700">
+            <p class="font-semibold">Este pedido está cancelado</p>
+            <p>Alguna salida dejó de estar disponible antes del pago, así que no se ha cobrado nada y las plazas se han liberado.</p>
+          </div>
         }
       </aside>
     </div>

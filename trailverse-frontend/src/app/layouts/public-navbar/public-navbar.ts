@@ -9,6 +9,7 @@ import { Search } from '../../shared/components/search/search';
 import { UserAvatar } from '../../shared/components/user-avatar/user-avatar';
 import { CartStore } from '../../core/stores/cart.store';
 import { CartDrawer } from '../../features/cart/components/cart-drawer/cart-drawer';
+import { PedidosPendientesStore } from '../../core/stores/pedidos-pendientes.store';
 
 @Component({
   selector: 'app-public-navbar',
@@ -19,6 +20,7 @@ export class PublicNavbar {
   readonly store = inject(AuthStore);
   readonly perfiles = inject(ProfilesStore);
   readonly carrito = inject(CartStore);
+  readonly pendientes = inject(PedidosPendientesStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 

@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
 
 // Pago de un pedido. De momento no hay pasarela: el pago es simulado y solo cambia el estado.
-const ESTADOS_PAGO = ["pending", "paid"];
+// Sigue al pedido: si el pedido caduca o se cancela sin pagarse, el pago también.
+const ESTADOS_PAGO = ["pending", "paid", "expired", "cancelled"];
 
 const paymentSchema = new mongoose.Schema(
   {

@@ -49,6 +49,9 @@
               <td class="px-4 py-3 text-right font-semibold text-tinta">{{ formatPrecio(p.amount, p.currency) }}</td>
               <td class="px-4 py-3">
                 <span class="rounded-full px-2.5 py-1 text-xs font-semibold" [class]="clases[p.status]">{{ etiquetas[p.status] }}</span>
+                @if (p.status === 'pending' && p.expiresAt) {
+                  <span class="mt-1 block text-xs text-tinta-suave">Caduca {{ formatFechaHora(p.expiresAt) }}</span>
+                }
               </td>
               <td class="px-4 py-3 font-mono text-xs text-tinta">{{ p.ticket?.code ?? '—' }}</td>
               <td class="px-4 py-3 text-right">

@@ -67,15 +67,27 @@ export interface ShopRuta {
   categoryIds: { _id: string; name: string; slug: string }[];
   coverImage: { url: string; alt: string };
   precioDesde: ShopPrecio | null;
+  /** Próximas salidas: reservables (con plazas), total (incluidas las agotadas) y plazas libres. */
+  salidas?: ShopResumenSalidas;
   likes: number;
 }
+
+export interface ShopResumenSalidas {
+  disponibles: number;
+  total: number;
+  plazas: number;
+}
+
+/** Una salida está agotada si no le quedan plazas o el admin la ha marcado como completa. */
+export const salidaAgotada = (salida: { stock: number; status: string }): boolean =>
+  salida.stock <= 0 || salida.status === 'full';
 
 export interface ShopRutaImagen {
   url: string;
   alt: string;
 }
 
-export interface ShopRutaDetalle extends Omit<ShopRuta, 'precioDesde' | 'locationId' | 'categoryIds'> {
+export interface ShopRutaDetalle extends Omit<ShopRuta, 'precioDesde' | 'salidas' | 'locationId' | 'categoryIds'> {
   locationId: (NonNullable<ShopRuta['locationId']> & { imagen?: ShopImagen | null }) | null;
   categoryIds: { _id: string; name: string; slug: string; imagen?: ShopImagen | null }[];
   descripcion: string;

@@ -5,6 +5,7 @@ import { AuthUser, LoginRequest, RolName } from '../models/auth.model';
 import { RutasStore } from './rutas.store';
 import { ProfilesStore } from './profiles.store';
 import { CartStore } from './cart.store';
+import { PedidosPendientesStore } from './pedidos-pendientes.store';
 
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
@@ -12,6 +13,7 @@ export class AuthStore {
   private readonly rutas = inject(RutasStore);
   private readonly perfiles = inject(ProfilesStore);
   private readonly carrito = inject(CartStore);
+  private readonly pendientes = inject(PedidosPendientesStore);
 
   private readonly _user = signal<AuthUser | null>(null);
 
@@ -63,9 +65,11 @@ export class AuthStore {
     this._user.set(usuario);
     this.rutas.limpiarCache();
     this.carrito.limpiar();
+    this.pendientes.limpiar();
     if (usuario) {
       this.perfiles.cargarMiPerfil();
       void this.carrito.cargar();
+      void this.pendientes.cargar();
     } else {
       this.perfiles.limpiarMiPerfil();
     }

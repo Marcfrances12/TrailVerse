@@ -30,9 +30,31 @@ const reservarPlazas = async (departureId, cantidad, session = null) =>
     { new: true, session }
   ).lean();
 
-// Devuelve plazas (para deshacer un checkout que falla a medias sin transacción).
+/**
+ * Devuelve plazas a una salida (pedido caducado o cancelado, o checkout que falla a medias).
+ * Nunca pasa de la capacidad: si el admin la ha bajado mientras tanto, el stock se queda en el máximo.
+ */
 const liberarPlazas = async (departureId, cantidad, session = null) =>
-  Departure.updateOne({ _id: departureId }, { $inc: { stock: cantidad } }, { session });
+  Departure.updateOne(
+    { _id: departureId },
+    [{ $set: { stock: { $min: [{ $add: ["$stock", cantidad] }, "$capacity"] } } }],
+    { session }
+  );
+
+// Estado actual de las salidas de un pedido, para revalidarlas antes de cobrar.
+const salidasPorIds = async (departureIds, session = null) =>
+  Departure.find({ _id: { $in: departureIds } })
+    .select("status isActive deleted_at startDate")
+    .session(session)
+    .lean();
+
+// Pedidos pendientes del usuario que aún no han caducado (para limitar cuántas reservas acapara).
+const contarPendientesVigentes = async (userId, fecha, session = null) =>
+  Order.countDocuments({
+    userId,
+    status: "pending",
+    $or: [{ expiresAt: { $gt: fecha } }, { expiresAt: null }]
+  }).session(session);
 
 // ── Creación ───────────────────────────────────────────────────────────────────
 
@@ -63,13 +85,43 @@ const eliminarPedidoCompleto = async (orderId) => {
 
 // ── Pago ───────────────────────────────────────────────────────────────────────
 
-// Pasa el pedido de pending a paid de forma atómica. Devuelve null si ya no estaba pending.
+/**
+ * Pasa el pedido de pending a paid de forma atómica, SOLO si no ha caducado.
+ * Devuelve null si ya no estaba pending o si ha caducado: así un pago y la caducidad del mismo
+ * pedido nunca pueden ganar los dos.
+ */
 const marcarPedidoPagado = async (orderId, fecha, session = null) =>
   Order.findOneAndUpdate(
-    { _id: orderId, status: "pending" },
+    { _id: orderId, status: "pending", $or: [{ expiresAt: { $gt: fecha } }, { expiresAt: null }] },
     { $set: { status: "paid", paidAt: fecha } },
     { new: true, session }
   ).lean();
+
+/**
+ * Cierra un pedido pendiente (expired o cancelled) de forma atómica.
+ * Para "expired" exige además que haya pasado expiresAt.
+ * Devuelve null si otro proceso ya lo había pagado o cerrado: solo quien lo cierra devuelve las plazas.
+ */
+const cerrarPedidoPendiente = async (orderId, estado, fecha, session = null) => {
+  const filtro = { _id: orderId, status: "pending" };
+  if (estado === "expired") filtro.expiresAt = { $lte: fecha };
+  return Order.findOneAndUpdate(
+    filtro,
+    { $set: { status: estado, closedAt: fecha } },
+    { new: true, session }
+  ).lean();
+};
+
+const cerrarPago = async (orderId, estado, session = null) =>
+  Payment.updateOne({ orderId, status: "pending" }, { $set: { status: estado } }, { session });
+
+// Ids de pedidos pendientes cuya fecha de caducidad ya ha pasado.
+const pedidosCaducados = async (fecha, limite = 100) =>
+  Order.find({ status: "pending", expiresAt: { $lte: fecha } })
+    .sort({ expiresAt: 1 })
+    .limit(limite)
+    .select("_id")
+    .lean();
 
 const marcarPagoPagado = async (orderId, fecha, session = null) =>
   Payment.updateOne({ orderId, status: "pending" }, { $set: { status: "paid", paidAt: fecha } }, { session });
@@ -95,10 +147,11 @@ const pedidoPorId = async (orderId) =>
     .populate({ path: "userId", select: CAMPOS_USUARIO, populate: { path: "profile", select: "name" } })
     .lean();
 
-const lineasDePedidos = async (orderIds) =>
-  OrderItem.find({ orderId: { $in: orderIds } }).sort({ created_at: 1 }).lean();
+const lineasDePedidos = async (orderIds, session = null) =>
+  OrderItem.find({ orderId: { $in: orderIds } }).sort({ created_at: 1 }).session(session).lean();
 
-const pagosDePedidos = async (orderIds) => Payment.find({ orderId: { $in: orderIds } }).lean();
+const pagosDePedidos = async (orderIds, session = null) =>
+  Payment.find({ orderId: { $in: orderIds } }).session(session).lean();
 
 const ticketsDePedidos = async (orderIds) => BookingTicket.find({ orderId: { $in: orderIds } }).lean();
 
@@ -111,7 +164,8 @@ async function paginar(Modelo, filtro, { page, limit }, populate = null) {
 
 const POPULATE_USUARIO = { path: "userId", select: CAMPOS_USUARIO, populate: { path: "profile", select: "name" } };
 
-const listarPedidosDeUsuario = async (userId, opciones) => paginar(Order, { userId }, opciones);
+const listarPedidosDeUsuario = async (userId, { page, limit, status }) =>
+  paginar(Order, status ? { userId, status } : { userId }, { page, limit });
 
 const listarPedidosAdmin = async ({ page, limit, status, userId }) => {
   const filtro = {};
@@ -134,12 +188,17 @@ module.exports = {
   usuarioActivo,
   reservarPlazas,
   liberarPlazas,
+  salidasPorIds,
+  contarPendientesVigentes,
   crearPedido,
   crearLineas,
   crearPago,
   eliminarPedidoCompleto,
   marcarPedidoPagado,
   marcarPagoPagado,
+  cerrarPedidoPendiente,
+  cerrarPago,
+  pedidosCaducados,
   emitirTicket,
   pedidoDeUsuario,
   pedidoPorId,

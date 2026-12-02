@@ -25,8 +25,13 @@ const paginaQuerySchema = z.object({
   limit: entero("limit", { min: 1, max: LIMITE_MAXIMO, defecto: LIMITE_POR_DEFECTO })
 });
 
+// Mis pedidos: se puede pedir solo los de un estado (p. ej. ?status=pending para "pendientes de pago").
+const misPedidosQuerySchema = paginaQuerySchema.extend({
+  status: z.preprocess(vacioAUndefined, z.enum(["pending", "paid", "expired", "cancelled"]).optional())
+});
+
 const listarPedidosAdminQuerySchema = paginaQuerySchema.extend({
-  status: z.preprocess(vacioAUndefined, z.enum(["pending", "paid", "cancelled"]).optional()),
+  status: z.preprocess(vacioAUndefined, z.enum(["pending", "paid", "expired", "cancelled"]).optional()),
   userId: z.preprocess(vacioAUndefined, objectId("userId").optional())
 });
 
@@ -39,6 +44,7 @@ const listarTicketsAdminQuerySchema = paginaQuerySchema.extend({
 module.exports = {
   orderIdParamSchema,
   paginaQuerySchema,
+  misPedidosQuerySchema,
   listarPedidosAdminQuerySchema,
   listarTicketsAdminQuerySchema
 };

@@ -30,7 +30,7 @@
           </a>
         }
         <button type="button" (click)="carrito.abrir()"
-                [attr.aria-label]="carrito.totalItems() ? 'Abrir carrito, ' + carrito.totalItems() + ' plazas' : 'Abrir carrito'"
+                [attr.aria-label]="(carrito.totalItems() ? 'Abrir carrito, ' + carrito.totalItems() + ' plazas' : 'Abrir carrito') + (pendientes.pedidos().length ? ', ' + pendientes.pedidos().length + ' pendiente de pago' : '')"
                 class="relative grid h-10 w-10 place-items-center rounded-full text-tinta-suave transition-colors hover:bg-crema-200 hover:text-bosque-800">
           <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2" />
@@ -40,6 +40,14 @@
             <span class="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-bosque-700 px-1 text-[0.7rem] font-bold leading-none text-white ring-2 ring-crema-50"
                   aria-hidden="true">
               {{ carrito.totalItems() > 99 ? '99+' : carrito.totalItems() }}
+            </span>
+          }
+          @if (pendientes.pedidos().length; as pendientesDePago) {
+            <!-- Pedidos pendientes de pago: el aviso con "Completar pago" está dentro del carrito. -->
+            <span class="absolute -bottom-1 -left-1 grid h-5 min-w-5 place-items-center rounded-full bg-amber-500 px-1 text-[0.7rem] font-bold leading-none text-white ring-2 ring-crema-50"
+                  [title]="pendientesDePago === 1 ? '1 pedido pendiente de pago' : pendientesDePago + ' pedidos pendientes de pago'"
+                  aria-hidden="true">
+              {{ pendientesDePago }}
             </span>
           }
         </button>

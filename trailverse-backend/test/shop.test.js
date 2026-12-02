@@ -123,7 +123,7 @@ test("getRutas compone portada, precio desde y paginación", async () => {
       { entityId: ID_A, url: "https://x/a-nueva.jpg", alt: "a", position: 0 },
       { entityId: ID_A, url: "https://x/a-2.jpg", alt: "", position: 1 }
     ],
-    preciosDesdeDeRutas: async () => [{ _id: ID_A, amount: 35, currency: "EUR" }],
+    preciosDesdeDeRutas: async () => [{ _id: ID_A, amount: 35, currency: "EUR", total: 4, disponibles: 3, plazas: 18 }],
     likesDeRutas: async () => [{ _id: ID_A, total: 3 }]
   }, () => shopService.getRutas(listarRutasQuerySchema.parse({ q: "ruta", page: "2", categoria: "montana" })));
 
@@ -138,6 +138,8 @@ test("getRutas compone portada, precio desde y paginación", async () => {
   assert.deepEqual(resultado.data[0].coverImage, { url: "https://x/a-nueva.jpg", alt: "a" });
   assert.deepEqual(resultado.data[0].precioDesde, { amount: 35, currency: "EUR" });
   assert.equal(resultado.data[1].precioDesde, null);
+  assert.deepEqual(resultado.data[0].salidas, { disponibles: 3, total: 4, plazas: 18 });
+  assert.deepEqual(resultado.data[1].salidas, { disponibles: 0, total: 0, plazas: 0 });
   assert.deepEqual(resultado.data[1].coverImage, { url: "https://x/b.jpg", alt: "b" });
   assert.equal(resultado.data[0].likes, 3);
   assert.equal(resultado.data[1].likes, 0);
