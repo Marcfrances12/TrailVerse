@@ -137,6 +137,26 @@ const emitirTicket = async ({ orderId, userId, amount, currency, code, fecha }, 
     { upsert: true, new: true, session }
   ).lean();
 
+// ── Stripe ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Guarda el PaymentIntent de Stripe en el pago, SOLO si el pago sigue pending y aún no tiene uno.
+ * Devuelve null si otro proceso ya lo guardó o el pago se cerró: así nunca hay dos intents por pedido.
+ */
+const asignarPaymentIntent = async (orderId, paymentIntentId, idempotencyKey, session = null) =>
+  Payment.findOneAndUpdate(
+    { orderId, status: "pending", stripePaymentIntentId: null },
+    { $set: { stripePaymentIntentId: paymentIntentId, idempotencyKey, method: "stripe" } },
+    { new: true, session }
+  ).lean();
+
+// Anota la devolución automática (solo la primera vez).
+const registrarReembolso = async (orderId, refundId, fecha) =>
+  Payment.updateOne(
+    { orderId, stripeRefundId: null },
+    { $set: { stripeRefundId: refundId, refundedAt: fecha } }
+  );
+
 // ── Lectura ────────────────────────────────────────────────────────────────────
 
 const pedidoDeUsuario = async (orderId, userId, session = null) =>
@@ -200,6 +220,8 @@ module.exports = {
   cerrarPago,
   pedidosCaducados,
   emitirTicket,
+  asignarPaymentIntent,
+  registrarReembolso,
   pedidoDeUsuario,
   pedidoPorId,
   lineasDePedidos,

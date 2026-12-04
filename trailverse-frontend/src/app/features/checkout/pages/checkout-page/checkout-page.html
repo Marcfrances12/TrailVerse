@@ -60,11 +60,44 @@
           } @else {
             <p class="text-xs text-tinta-suave">Completa el pago para confirmar tu reserva y recibir tu billete.</p>
           }
-          <button type="button" (click)="pagar()" [disabled]="pagando() || tiempoAgotado()"
-                  class="w-full rounded-full bg-bosque-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-bosque-600 disabled:opacity-60">
-            {{ pagando() ? 'Procesando pago…' : 'Pagar ' + formatPrecio(p.amount, p.currency) }}
-          </button>
-          <p class="text-center text-[11px] text-tinta-suave">Pago de prueba: no se realiza ningún cargo.</p>
+          @if (puedePagar()) {
+            <div class="space-y-2">
+              <div #tarjeta class="space-y-3" [class.animate-pulse]="!tarjetaLista()">
+                <div>
+                  <span class="mb-1 block text-xs font-semibold text-tinta-suave">Número de tarjeta</span>
+                  <div data-campo="numero" class="rounded-2xl border border-crema-200 bg-crema-50 px-4 py-3"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <span class="mb-1 block text-xs font-semibold text-tinta-suave">Caducidad</span>
+                    <div data-campo="caducidad" class="rounded-2xl border border-crema-200 bg-crema-50 px-4 py-3"></div>
+                  </div>
+                  <div>
+                    <span class="mb-1 block text-xs font-semibold text-tinta-suave">CVC</span>
+                    <div data-campo="cvc" class="rounded-2xl border border-crema-200 bg-crema-50 px-4 py-3"></div>
+                  </div>
+                </div>
+              </div>
+              @if (errorCampo(); as mensaje) {
+                <p class="text-xs text-red-700" role="alert">{{ mensaje }}</p>
+              }
+              @if (errorPago(); as mensaje) {
+                <p class="text-xs text-red-700" role="alert">{{ mensaje }}</p>
+              }
+              @if (avisoPago(); as aviso) {
+                <p class="rounded-2xl bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">{{ aviso }}</p>
+              }
+            </div>
+            <button type="button" (click)="pagar()" [disabled]="pagando() || tiempoAgotado() || !tarjetaCompleta()"
+                    class="w-full rounded-full bg-bosque-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-bosque-600 disabled:opacity-60">
+              {{ pagando() ? 'Procesando pago…' : 'Pagar ' + formatPrecio(p.amount, p.currency) }}
+            </button>
+            <p class="text-center text-[11px] text-tinta-suave">
+              Pago seguro con Stripe (modo test): usa la tarjeta <span class="font-mono">4242 4242 4242 4242</span>, cualquier fecha futura y CVC.
+            </p>
+          } @else {
+            <p class="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Solo las cuentas de cliente pueden pagar reservas.</p>
+          }
           <p class="text-center text-[11px] text-tinta-suave">¿Lo dejas para luego? Lo tendrás en tu cesta y en <a routerLink="/perfil" [queryParams]="{ tab: 'reservas' }" class="font-semibold underline">Mis reservas</a> mientras no caduque.</p>
         } @else if (p.status === 'paid') {
           <div class="rounded-2xl bg-bosque-50 p-4 text-sm text-bosque-900">

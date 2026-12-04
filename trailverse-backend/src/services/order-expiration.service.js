@@ -1,5 +1,6 @@
 const ordersRepo = require("../repos/orders.repo");
 const transaccion = require("../utils/transaccion");
+const stripeGateway = require("./stripe-gateway.service");
 
 /**
  * Cierre de pedidos pendientes que no se llegan a pagar.
@@ -34,7 +35,7 @@ const fechaDeCaducidad = (desde = new Date()) => new Date(desde.getTime() + minu
  * Devuelve el pedido cerrado, o null si ya no estaba pendiente (pagado o cerrado por otro proceso).
  */
 async function cerrarPedido(orderId, estado, ahora = new Date()) {
-  return transaccion.conTransaccion(async (session) => {
+  const cerrado = await transaccion.conTransaccion(async (session) => {
     const cerrado = await ordersRepo.cerrarPedidoPendiente(orderId, estado, ahora, session);
     if (!cerrado) return null;
 
@@ -47,6 +48,11 @@ async function cerrarPedido(orderId, estado, ahora = new Date()) {
     await ordersRepo.cerrarPago(orderId, estado, session);
     return cerrado;
   });
+
+  // Si se estaba pagando con Stripe, el PaymentIntent se cancela (o se devuelve el dinero si
+  // Stripe llegó a cobrar). Fuera de la transacción: es una llamada externa y nunca lanza.
+  if (cerrado) await stripeGateway.anularPagoDePedido(orderId);
+  return cerrado;
 }
 
 /** Caduca todos los pedidos pendientes cuya fecha ya ha pasado. Devuelve cuántos ha cerrado. */

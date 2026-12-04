@@ -16,3 +16,12 @@ body {
   @apply bg-bosque-300 text-bosque-950;
 }
 
+
+/* Campos de tarjeta de Stripe (checkout): Stripe añade estas clases al hueco donde monta cada campo. */
+.StripeElement--focus {
+  border-color: #2d6a4f;
+  box-shadow: 0 0 0 3px rgb(45 106 79 / 0.15);
+}
+.StripeElement--invalid {
+  border-color: #dc2626;
+}

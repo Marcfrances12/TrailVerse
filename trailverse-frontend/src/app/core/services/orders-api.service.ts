@@ -20,7 +20,14 @@ function aParams(filtros: object): HttpParams {
   return params;
 }
 
-/** Checkout, pago (simulado), pedidos y billetes. */
+/** Respuesta de POST /payments/:id/intent. */
+export interface PaymentIntentPedido {
+  clientSecret: string;
+  paymentIntentId: string;
+  status: string;
+}
+
+/** Checkout, pago (Stripe o simulado), pedidos y billetes. */
 @Injectable({ providedIn: 'root' })
 export class OrdersApiService {
   private readonly api = inject(ApiService);
@@ -40,6 +47,19 @@ export class OrdersApiService {
   pagar(orderId: string, idempotencyKey: string): Observable<RecursoRespuesta<Order>> {
     const headers = new HttpHeaders({ 'Idempotency-Key': idempotencyKey });
     return this.api.post<RecursoRespuesta<Order>>(`/checkout/orders/${encodeURIComponent(orderId)}/pay`, {}, { headers });
+  }
+
+  /** Stripe: crea o reutiliza el PaymentIntent del pedido (uno solo por pedido) y devuelve su client_secret. */
+  crearIntentPago(orderId: string): Observable<RecursoRespuesta<PaymentIntentPedido>> {
+    return this.api.post<RecursoRespuesta<PaymentIntentPedido>>(`/payments/${encodeURIComponent(orderId)}/intent`, {});
+  }
+
+  /**
+   * Stripe: el servidor comprueba el cobro en Stripe y confirma el pedido. Idempotente: se puede
+   * repetir sin miedo (doble clic, timeout, recarga). Si Stripe aún lo procesa, el pedido sigue pending.
+   */
+  confirmarPago(orderId: string): Observable<RecursoRespuesta<Order>> {
+    return this.api.post<RecursoRespuesta<Order>>(`/payments/${encodeURIComponent(orderId)}/confirm`, {});
   }
 
   miPedido(orderId: string): Observable<RecursoRespuesta<Order>> {

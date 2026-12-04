@@ -24,6 +24,7 @@ const commentsRoutes = require("./routes/comments.routes");
 const cartRoutes = require("./routes/cart.routes");
 const checkoutRoutes = require("./routes/checkout.routes");
 const ordersRoutes = require("./routes/orders.routes");
+const paymentsRoutes = require("./routes/payments.routes");
 const { notFound, errorHandler } = require("./middlewares/error.middleware");
 const { iniciarExpiracionAutomatica } = require("./services/order-expiration.service");
 
@@ -78,6 +79,7 @@ app.get("/", (req, res) => {
       cart: "/api/cart",
       checkout: "/api/checkout",
       orders: "/api/orders",
+      payments: "/api/payments",
       health: "/api/health"
     }
   });
@@ -106,6 +108,8 @@ app.use("/api/comments", commentsRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/orders", ordersRoutes);
+// Futuro webhook de Stripe: necesitará express.raw() en su ruta, registrada ANTES de express.json().
+app.use("/api/payments", paymentsRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
